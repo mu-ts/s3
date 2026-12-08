@@ -89,7 +89,12 @@ export class Serializer {
 
       if (attributes.encoded && typeof value === 'string') {
         const algorithm: BufferEncoding = attributes.encoding || 'hex';
-        value = Buffer.from(value, algorithm).toString('utf8');
+        const decoded: Buffer = Buffer.from(value, algorithm);
+        /**
+         * Bodies saved before encoding was applied hold the raw value; only decode
+         * values that are valid output of the configured encoding.
+         */
+        if (decoded.toString(algorithm) === value) value = decoded.toString('utf8');
       }
 
       if (attributes.encrypted && value !== undefined && value !== null) {

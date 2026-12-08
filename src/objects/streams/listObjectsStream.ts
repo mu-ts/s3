@@ -20,7 +20,9 @@ class ListObjectsStream<T> extends Readable {
           this.continuationToken = objects.getContinuationToken();
           objects.getResults().forEach((key: ObjectKey) => {
             if(this.loadObjects) {
-              getObject(key.getKey(), this.bucket, key.getVersion()).then((object: any) => this.push(object))
+              getObject(key.getKey(), this.bucket, key.getVersion())
+                .then((object: any) => this.push(object))
+                .catch((error: Error) => this.destroy(error))
             } else {
               this.push(key);
             }
