@@ -1,5 +1,5 @@
-import { Cipher, createCipheriv, Decipher, createDecipheriv, randomBytes } from 'crypto';
 import { BucketRegistry } from './BucketRegistry';
+import { FieldCipher } from './FieldCipher';
 import { AttributeConfiguration } from './model/AttributeConfiguration';
 import { Constructor } from './model/Constructor';
 
@@ -17,45 +17,90 @@ export class Serializer {
   /**
    * 
    * @param object To be serialized
-   * @param clazz to use for serialization instructions.
+   * @param clazz to use for serialization instructions, defaults to the object's constructor.
    * @returns 
    */
   public serialize<T>(object: object, clazz?: Function | string): string {
-    const serialized: string = JSON.stringify(
-      object,
-      clazz && typeof clazz !== 'string' ? (name: string, value: any) => {
-        /* Filter out redacted fields. */
-        const attributes: AttributeConfiguration = BucketRegistry.getAttributes(clazz, name);
+    const definition: Function | undefined = typeof clazz === 'function' ? clazz : object.constructor;
+    if (!definition) return JSON.stringify(object);
 
-        if (attributes.ignored || attributes.tag) return undefined;
-        
-        let newValue: string = value;
+    let root: unknown;
+    let rootSeen: boolean = false;
 
-        /**
-         * Encrypt the value.
-         */
-        if (attributes.encrypted) {
-          const secret: Buffer = Buffer.from(attributes.encryptSecret as string);
-          const iv: Buffer = randomBytes(16);
-          const cipher: Cipher = createCipheriv(attributes.encoding as string | 'aes-256-cbc', secret, null);
-          const encrypted: Buffer = cipher.update(value);
+    return JSON.stringify(object, function (this: unknown, name: string, value: any) {
+      if (!rootSeen) {
+        rootSeen = true;
+        root = value;
+        return value;
+      }
+      if (this !== root) return value;
 
-          newValue = `${iv.toString('hex')}.${Buffer.concat([encrypted, cipher.final()]).toString('hex')}`;
-        }
+      const attributes: AttributeConfiguration = BucketRegistry.getAttributes(definition, name);
 
-        /**
-         * Encode the current value.
-         */
-        if (attributes.encoded) {
-          const algorithm: BufferEncoding = attributes.encoding || 'hex';
-          newValue = Buffer.from(value, 'utf8').toString(algorithm);
-        }
+      if (attributes.ignored) return undefined;
+      if (attributes.tag && !attributes.encrypted) return undefined;
 
-        return newValue;
-      } : undefined,
-      undefined
-    );
-    return serialized;
+      let newValue: any = value;
+
+      /**
+       * Encrypt the value.
+       */
+      if (attributes.encrypted && value !== undefined && value !== null) {
+        if (typeof value !== 'string') throw new TypeError(`Encrypted attribute '${name}' must be a string.`);
+        newValue = FieldCipher.encrypt(attributes.encryptSecret, name, value);
+      }
+
+      /**
+       * Encode the current value, after encryption.
+       */
+      if (attributes.encoded && typeof newValue === 'string') {
+        const algorithm: BufferEncoding = attributes.encoding || 'hex';
+        newValue = Buffer.from(newValue, 'utf8').toString(algorithm);
+      }
+
+      return newValue;
+    });
+  }
+
+  /**
+   * Reverses the attribute handling applied by serialize() on an already parsed body:
+   * ignored attributes are dropped, encoded attributes decoded and encrypted attributes
+   * decrypted. A value that fails authentication throws.
+   *
+   * @param object parsed from a persisted body.
+   * @param clazz to use for serialization instructions.
+   */
+  public restore<T>(object: T, clazz?: Function): T {
+    if (!clazz || object === null || typeof object !== 'object' || Array.isArray(object)) return object;
+
+    const restored: Record<string, unknown> = Object.fromEntries(Object.entries(object as Record<string, unknown>));
+
+    for (const name of Object.keys(restored)) {
+      const attributes: AttributeConfiguration = BucketRegistry.getAttributes(clazz, name);
+
+      if (attributes.ignored) {
+        delete restored[name];
+        continue;
+      }
+
+      if (!attributes.encoded && !attributes.encrypted) continue;
+
+      let value: unknown = restored[name];
+
+      if (attributes.encoded && typeof value === 'string') {
+        const algorithm: BufferEncoding = attributes.encoding || 'hex';
+        value = Buffer.from(value, algorithm).toString('utf8');
+      }
+
+      if (attributes.encrypted && value !== undefined && value !== null) {
+        if (typeof value !== 'string') throw new TypeError(`Encrypted attribute '${name}' must be a string.`);
+        value = FieldCipher.decrypt(attributes.encryptSecret, name, value);
+      }
+
+      restored[name] = value;
+    }
+
+    return restored as T;
   }
 
   /**
@@ -73,38 +118,18 @@ export class Serializer {
      */
     if (!clazz) return JSON.parse(body);
 
-    const deserialized: T = JSON.parse(body, (name: string, value: any) => {
-      /**
-       * If the value is a string and it matches date, then parse and set as a Date object.
-       */
-      if (typeof value === 'string' && this.dateRegex.test(value)) return new Date(value);
-      
+    const restored: Record<string, unknown> = this.restore(JSON.parse(body), clazz);
+    if (restored === null || typeof restored !== 'object') return restored as T;
+
+    /**
+     * If the value is a string and it matches date, then parse and set as a Date object.
+     */
+    const reviver = (_name: string, value: any): any => typeof value === 'string' && this.dateRegex.test(value) ? new Date(value) : value;
+
+    return Object.fromEntries(Object.entries(restored).map(([name, value]: [string, unknown]) => {
       const attributes: AttributeConfiguration = BucketRegistry.getAttributes(clazz, name);
-
-      let newValue: string = value;
-
-      /**
-       * If a value was encoded, decode it first.
-       */
-      if (attributes.encoded) {
-        const algorithm: string = attributes.encoding || 'hex';
-        newValue = Buffer.from(value, algorithm as BufferEncoding).toString('utf8');
-      }
-
-      /**
-       * Decrypt an attribute, if it was encrypted.
-       */
-      if (attributes.encrypted) {
-        const secret: Buffer = Buffer.from(attributes.encryptSecret as string);
-        const [iv, value] = newValue.split('.');
-        const cipher: Decipher = createDecipheriv(attributes.encoding as string | 'aes-256-cbc', secret, Buffer.from(iv, 'hex'));
-        const decrypted: Buffer = cipher.update(Buffer.from(value, 'hex'));
-
-        newValue = Buffer.concat([decrypted, cipher.final()]).toString('utf8');
-      }
-      return value;
-    }) as T;
-
-    return deserialized;
+      if (attributes.encoded || attributes.encrypted) return [name, value];
+      return [name, JSON.parse(JSON.stringify(value), reviver)];
+    })) as T;
   }
 }

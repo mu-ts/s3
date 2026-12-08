@@ -53,10 +53,22 @@ export class BucketRegistry {
     registry.attributes[attributeName] = { ...attribute, ...values };
   }
 
+  /**
+   * Attributes declared on parent classes apply to subclasses, with the subclass
+   * declaration taking precedence.
+   */
   public static getAttributes(clazz: Function, attributeName: string): AttributeConfiguration {
     Logger.trace('getAttributes()', { clazz, attributeName });
     const registry: ClazzRegistry = this.registry(clazz);
-    const attribute: AttributeConfiguration = registry.attributes[attributeName] || {};
+    let attribute: AttributeConfiguration = this.ownAttribute(registry, attributeName);
+
+    let parent: Function | null = typeof clazz === 'function' ? Object.getPrototypeOf(clazz) : null;
+    while (typeof parent === 'function' && parent !== Function.prototype) {
+      const inherited: ClazzRegistry | undefined = this.instance().ledger[this.nameOf(parent)];
+      if (inherited) attribute = { ...this.ownAttribute(inherited, attributeName), ...attribute };
+      parent = Object.getPrototypeOf(parent);
+    }
+
     return attribute;
   }
 
@@ -75,10 +87,19 @@ export class BucketRegistry {
     }
   }
 
-  private static registry(clazz: Function | Constructor): ClazzRegistry {
-    Logger.trace('registry() -->', { clazz });
+  private static ownAttribute(registry: ClazzRegistry, attributeName: string): AttributeConfiguration {
+    return Object.prototype.hasOwnProperty.call(registry.attributes, attributeName) ? registry.attributes[attributeName] : {};
+  }
+
+  private static nameOf(clazz: Function | Constructor): string {
     let name: string = clazz.name || clazz.constructor.name;
     if (name === 'Function') name = clazz.constructor.name;
+    return name;
+  }
+
+  private static registry(clazz: Function | Constructor): ClazzRegistry {
+    Logger.trace('registry() -->', { clazz });
+    const name: string = this.nameOf(clazz);
     if (!this.instance().ledger[name]) this.instance().ledger[name] = {
       bucketName: name, 
       attributes: {}, 
