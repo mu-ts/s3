@@ -25,12 +25,16 @@ import consumers from 'node:stream/consumers'
 export async function getObject<T>(id: string, _clazz: Constructor, version?: string): Promise<T | undefined> {
   const bucketName: string = BucketRegistry.getBucketName(_clazz);
   const clazz: Constructor | undefined = BucketRegistry.getClazz(bucketName);
+  const definition: Function | undefined = typeof _clazz === 'function' ? _clazz : clazz;
 
   const input: GetObjectCommandInput = {
     Bucket: bucketName,
     Key: id,
     VersionId: version,
   }
+
+  let object: any;
+  let tags: Record<string, string>;
 
   try {
     Logger.trace('getObject()', 'input', { input });
@@ -43,27 +47,18 @@ export async function getObject<T>(id: string, _clazz: Constructor, version?: st
      * Go through the metadata returned, if any of the keys match a configured attribute
      * that is set as a tag, then grab it, so it can be put back on the object.
      */
-    const tags: Record<string, string> = result.Metadata && clazz ?
+    tags = result.Metadata && definition ?
       Object.keys(result.Metadata)
         .filter((key:string) => result.Metadata![key] !== undefined)
-        .map((key:string) => ({key, config: BucketRegistry.getAttributes(clazz, key)}))
-        .filter(({ config }: {key: string, config?: AttributeConfiguration}) => config !== undefined && config.tag)
+        .map((key:string) => ({key, config: BucketRegistry.getAttributes(definition, key)}))
+        .filter(({ config }: {key: string, config?: AttributeConfiguration}) => config !== undefined && config.tag && !config.ignored && !config.encrypted)
         .reduce((accumulator: Record<string, string>, { key }: { key: string }) => {
           accumulator[key] = result.Metadata![key];
           return accumulator;
         }, {})
       : {};
 
-    /**
-     * Constructing an instance of the underlying class will ensure that the
-     * association to the bucket does not get lost.
-     */
-    const object: any = await consumers.json(result.Body as Readable)
-    const instance: T = clazz ? new clazz() : {};
-
-    Logger.trace('getObject()', 'created object', { instance, object, tags });
-    return { ...instance, ...object, ...tags };
-
+    object = await consumers.json(result.Body as Readable)
   } catch(error: unknown) {
     Logger.trace('getObject()', 'Error', { error });
 
@@ -73,4 +68,19 @@ export async function getObject<T>(id: string, _clazz: Constructor, version?: st
     const { name, message, $metadata } = error as S3ServiceException;
     throw new Error(`${name}: ${message} [${$metadata.requestId}]`);
   }
+
+  /**
+   * Decrypts encrypted attributes and drops ignored ones; a value that fails
+   * authentication rejects the load.
+   */
+  const restored: any = Client.instance().getSerializer().restore(object, definition);
+
+  /**
+   * Constructing an instance of the underlying class will ensure that the
+   * association to the bucket does not get lost.
+   */
+  const instance: T = clazz ? new clazz() : {};
+
+  Logger.trace('getObject()', 'created object', { instance, tags });
+  return { ...instance, ...restored, ...tags };
 }
