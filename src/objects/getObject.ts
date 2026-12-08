@@ -76,11 +76,12 @@ export async function getObject<T>(id: string, _clazz: Constructor, version?: st
   const restored: any = Client.instance().getSerializer().restore(object, definition);
 
   /**
-   * Constructing an instance of the underlying class will ensure that the
-   * association to the bucket does not get lost.
+   * An instance of the class used to restore the body keeps @encrypt and @ignore
+   * attached for a later save. A bucket name falls back to the registered class.
    */
-  const instance: T = clazz ? new clazz() : {};
+  const instance: T = definition ? new (definition as Constructor)() : {};
+  Object.assign(instance as object, restored, tags);
 
   Logger.trace('getObject()', 'created object', { instance, tags });
-  return { ...instance, ...restored, ...tags };
+  return instance;
 }

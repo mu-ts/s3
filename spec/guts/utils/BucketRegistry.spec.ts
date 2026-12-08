@@ -11,7 +11,7 @@ export class BucketRegistrySpec {
     }
     BucketRegistry.register(BucketRegistryClazz, 'test-bucket-registry');
     expect(BucketRegistry.getBucketName(BucketRegistryClazz)).to.equal('test-bucket-registry');
-    expect(BucketRegistry.getClazz('test-bucket-registry')).to.not.be.undefined;
+    expect(BucketRegistry.getClazz('test-bucket-registry')).to.equal(BucketRegistryClazz);
   }
 
   @test
