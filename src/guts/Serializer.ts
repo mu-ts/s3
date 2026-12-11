@@ -20,10 +20,11 @@ export class Serializer {
    * @param clazz to use for serialization instructions.
    * @returns 
    */
-  public serialize<T>(object: object, clazz?: Function | string): string {
+  public serialize<T>(object: object, _clazz?: Function | string): string {
+    const clazz: Function | string = _clazz || object.constructor;
     const serialized: string = JSON.stringify(
       object,
-      clazz && typeof clazz !== 'string' ? (name: string, value: any) => {
+      typeof clazz !== 'string' ? (name: string, value: any) => {
         /* Filter out redacted fields. */
         const attributes: AttributeConfiguration = BucketRegistry.getAttributes(clazz, name);
 

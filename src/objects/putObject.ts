@@ -19,13 +19,14 @@ import { Logger } from "../utils/Logger";
 export async function putObject<T extends object>(object: T, clazz?: Constructor): Promise<T> {
   Logger.trace('putObject()', '-->', { object, clazz });
 
-  const bucketName: string = BucketRegistry.getBucketName(clazz || object.constructor);
+  const target: Function = clazz || object.constructor;
+  const bucketName: string = BucketRegistry.getBucketName(target);
   Logger.trace('putObject()', { bucketName });
 
   /**
    * Set the ID before persisting.
    */
-  const { attribute, strategy } = BucketRegistry.getId(clazz || object.constructor) || {};
+  const { attribute, strategy } = BucketRegistry.getId(target) || {};
   const id: string = ID.generate(bucketName, object, attribute, strategy ).toString();
   (object as any)[attribute] = id;
 
@@ -34,9 +35,9 @@ export async function putObject<T extends object>(object: T, clazz?: Constructor
   /**
    * Do body serialization as the very last thing so that any above mutation is properly reflected.
    */
-  const body: string = Client.instance().getSerializer().serialize(object, clazz);
+  const body: string = Client.instance().getSerializer().serialize(object, target);
 
-  const metadata: Record<string, string> = Tagged.tags(object, clazz || object.constructor) || {};
+  const metadata: Record<string, string> = Tagged.tags(object, target) || {};
   metadata['Content-Length'] = `${body.length}`;
   metadata['MD5'] = Diacritics.remove(MD5.generate(body));
   metadata['mu-ts'] = 'true';
