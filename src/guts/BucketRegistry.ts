@@ -63,10 +63,16 @@ export class BucketRegistry {
 
   public static getAttributes(clazz: Function, attributeName: string): AttributeConfiguration {
     Logger.trace('getAttributes()', { clazz, attributeName });
-    return this.lineage(clazz)
+    const merged: AttributeConfiguration = this.lineage(clazz)
       .reverse()
       .map((ancestor: Function) => this.instance().ledger.get(ancestor)?.attributes[attributeName])
       .reduce((merged: AttributeConfiguration, attribute?: AttributeConfiguration) => ({ ...merged, ...attribute }), {});
+    /**
+     * ignored and encrypted outrank tag. A merged tag would drop the value before
+     * encryption and copy the original string into object metadata.
+     */
+    if (merged.ignored || merged.encrypted) delete merged.tag;
+    return merged;
   }
 
   public static setId(clazz: Function, attributeName: string, config: string | IDGenerator | UUIDV5) {
