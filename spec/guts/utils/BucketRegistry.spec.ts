@@ -30,4 +30,21 @@ export class BucketRegistrySpec {
     expect(attribute).to.equal('name');
     expect(strategy).to.equal('uuid');
   }
+
+  @test
+  public isRegistered(): void {
+    class RegisteredOnlyClazz {
+    }
+    expect(BucketRegistry.isRegistered(RegisteredOnlyClazz)).to.equal(false);
+    expect(BucketRegistry.isRegistered(undefined)).to.equal(false);
+    expect(BucketRegistry.isRegistered({ constructor: RegisteredOnlyClazz })).to.equal(false);
+
+    BucketRegistry.register(RegisteredOnlyClazz, 'is-registered-bucket');
+
+    expect(BucketRegistry.isRegistered(RegisteredOnlyClazz)).to.equal(true);
+    const lookalike: Function = function RegisteredOnlyClazz(): void {
+      return undefined;
+    };
+    expect(BucketRegistry.isRegistered(lookalike)).to.equal(false);
+  }
 }
