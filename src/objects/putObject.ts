@@ -19,13 +19,15 @@ import { Logger } from "../utils/Logger";
 export async function putObject<T extends object>(object: T, clazz?: Constructor): Promise<T> {
   Logger.trace('putObject()', '-->', { object, clazz });
 
-  const bucketName: string = BucketRegistry.getBucketName(clazz || object.constructor);
+  const target: Function = clazz || registeredClassOf(object);
+
+  const bucketName: string = BucketRegistry.getBucketName(target);
   Logger.trace('putObject()', { bucketName });
 
   /**
    * Set the ID before persisting.
    */
-  const { attribute, strategy } = BucketRegistry.getId(clazz || object.constructor) || {};
+  const { attribute, strategy } = BucketRegistry.getId(target) || {};
   const id: string = ID.generate(bucketName, object, attribute, strategy ).toString();
   (object as any)[attribute] = id;
 
@@ -36,7 +38,7 @@ export async function putObject<T extends object>(object: T, clazz?: Constructor
    */
   const body: string = Client.instance().getSerializer().serialize(object, clazz);
 
-  const metadata: Record<string, string> = Tagged.tags(object, clazz || object.constructor) || {};
+  const metadata: Record<string, string> = Tagged.tags(object, target) || {};
   metadata['Content-Length'] = `${body.length}`;
   metadata['MD5'] = Diacritics.remove(MD5.generate(body));
   metadata['mu-ts'] = 'true';
@@ -58,6 +60,18 @@ export async function putObject<T extends object>(object: T, clazz?: Constructor
   Logger.trace('putObject()', '<-- output', { object });
 
   return object;
+}
+
+/**
+ * Object fields can be copied from untrusted input, so an own `constructor` property, or a
+ * prototype swapped in through `__proto__`, must never pick the bucket. Only a class registered
+ * with @bucket() is accepted.
+ */
+function registeredClassOf(object: object): Constructor {
+  const prototype: { constructor?: unknown } | null = Object.getPrototypeOf(object);
+  const candidate: unknown = prototype ? prototype.constructor : undefined;
+  if (BucketRegistry.isRegistered(candidate)) return candidate;
+  throw new Error('putObject() could not determine a class decorated with @bucket() for this object. Pass the class as the second argument.');
 }
 
 
