@@ -16,8 +16,11 @@ export class BucketRegistry {
 
   private readonly ledger: Record<string, ClazzRegistry>;
 
+  private readonly registered: Set<Function>;
+
   private constructor() {
     this.ledger = {};
+    this.registered = new Set();
   }
 
   public static register(clazz: Function, bucket: string): void {
@@ -25,7 +28,16 @@ export class BucketRegistry {
     const registry: ClazzRegistry = this.registry(clazz);
     registry.bucketName = bucket;
     registry.constructor = clazz.constructor as Constructor;
+    this.instance().registered.add(clazz);
     Logger.trace('register() <--', { registry });
+  }
+
+  /**
+   * @param clazz to check.
+   * @returns true only when clazz is the exact class function passed to register(), via @bucket().
+   */
+  public static isRegistered(clazz: unknown): clazz is Constructor {
+    return typeof clazz === 'function' && this.instance().registered.has(clazz);
   }
 
   public static getClazz(bucketName: string): Constructor | undefined {
