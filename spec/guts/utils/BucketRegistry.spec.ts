@@ -23,6 +23,25 @@ export class BucketRegistrySpec {
   }
 
   @test
+  public inheritedAttributes(): void {
+    class ParentRegistryClazz {}
+    class ChildRegistryClazz extends ParentRegistryClazz {}
+
+    BucketRegistry.setAttributes(ParentRegistryClazz, 'secret', { encrypted: true, encryptSecret: 'parent-key' });
+    BucketRegistry.setAttributes(ParentRegistryClazz, 'label', { tag: true });
+    BucketRegistry.setAttributes(ChildRegistryClazz, 'label', { ignored: true });
+
+    expect(BucketRegistry.getAttributes(ChildRegistryClazz, 'secret')).to.deep.equal({
+      encrypted: true,
+      encryptSecret: 'parent-key',
+    });
+    expect(BucketRegistry.getAttributes(ChildRegistryClazz, 'label')).to.deep.equal({
+      tag: true,
+      ignored: true,
+    });
+  }
+
+  @test
   public id(): void {
     class BucketRegistryClazz {};
     BucketRegistry.setId(BucketRegistryClazz, 'name', 'uuid');

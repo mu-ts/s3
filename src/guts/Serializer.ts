@@ -1,7 +1,9 @@
-import { Cipher, createCipheriv, Decipher, createDecipheriv, randomBytes } from 'crypto';
+import { Cipher, createCipheriv, createDecipheriv, createHash, Decipher, randomBytes } from 'crypto';
 import { BucketRegistry } from './BucketRegistry';
 import { AttributeConfiguration } from './model/AttributeConfiguration';
 import { Constructor } from './model/Constructor';
+
+const ENCRYPTION_ALGORITHM = 'aes-256-cbc';
 
 /**
  * Serializer that pays attention to the annotations provided to marshall the object
@@ -29,16 +31,16 @@ export class Serializer {
 
         if (attributes.ignored || attributes.tag) return undefined;
         
-        let newValue: string = value;
+        let newValue: any = value;
 
         /**
          * Encrypt the value.
          */
-        if (attributes.encrypted) {
-          const secret: Buffer = Buffer.from(attributes.encryptSecret as string);
+        if (attributes.encrypted && typeof newValue === 'string') {
+          const secret: Buffer = this.deriveKey(attributes.encryptSecret as string);
           const iv: Buffer = randomBytes(16);
-          const cipher: Cipher = createCipheriv(attributes.encoding as string | 'aes-256-cbc', secret, null);
-          const encrypted: Buffer = cipher.update(value);
+          const cipher: Cipher = createCipheriv(ENCRYPTION_ALGORITHM, secret, iv);
+          const encrypted: Buffer = cipher.update(newValue);
 
           newValue = `${iv.toString('hex')}.${Buffer.concat([encrypted, cipher.final()]).toString('hex')}`;
         }
@@ -46,9 +48,9 @@ export class Serializer {
         /**
          * Encode the current value.
          */
-        if (attributes.encoded) {
+        if (attributes.encoded && typeof newValue === 'string') {
           const algorithm: BufferEncoding = attributes.encoding || 'hex';
-          newValue = Buffer.from(value, 'utf8').toString(algorithm);
+          newValue = Buffer.from(newValue, 'utf8').toString(algorithm);
         }
 
         return newValue;
@@ -81,30 +83,35 @@ export class Serializer {
       
       const attributes: AttributeConfiguration = BucketRegistry.getAttributes(clazz, name);
 
-      let newValue: string = value;
+      let newValue: any = value;
 
       /**
        * If a value was encoded, decode it first.
        */
-      if (attributes.encoded) {
+      if (attributes.encoded && typeof newValue === 'string') {
         const algorithm: string = attributes.encoding || 'hex';
-        newValue = Buffer.from(value, algorithm as BufferEncoding).toString('utf8');
+        newValue = Buffer.from(newValue, algorithm as BufferEncoding).toString('utf8');
       }
 
       /**
        * Decrypt an attribute, if it was encrypted.
        */
-      if (attributes.encrypted) {
-        const secret: Buffer = Buffer.from(attributes.encryptSecret as string);
-        const [iv, value] = newValue.split('.');
-        const cipher: Decipher = createDecipheriv(attributes.encoding as string | 'aes-256-cbc', secret, Buffer.from(iv, 'hex'));
-        const decrypted: Buffer = cipher.update(Buffer.from(value, 'hex'));
+      if (attributes.encrypted && typeof newValue === 'string') {
+        const secret: Buffer = this.deriveKey(attributes.encryptSecret as string);
+        const [iv, encryptedValue] = newValue.split('.');
+        const cipher: Decipher = createDecipheriv(ENCRYPTION_ALGORITHM, secret, Buffer.from(iv, 'hex'));
+        const decrypted: Buffer = cipher.update(Buffer.from(encryptedValue, 'hex'));
 
         newValue = Buffer.concat([decrypted, cipher.final()]).toString('utf8');
       }
-      return value;
+      return newValue;
     }) as T;
 
     return deserialized;
+  }
+
+  private deriveKey(secret: string): Buffer {
+    const key: Buffer = Buffer.from(secret);
+    return key.length === 32 ? key : createHash('sha256').update(key).digest();
   }
 }
