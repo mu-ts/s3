@@ -1,5 +1,5 @@
-import { Cipher, createCipheriv, Decipher, createDecipheriv, randomBytes } from 'crypto';
 import { BucketRegistry } from './BucketRegistry';
+import { Encryption } from './Encryption';
 import { AttributeConfiguration } from './model/AttributeConfiguration';
 import { Constructor } from './model/Constructor';
 
@@ -34,13 +34,9 @@ export class Serializer {
         /**
          * Encrypt the value.
          */
-        if (attributes.encrypted) {
-          const secret: Buffer = Buffer.from(attributes.encryptSecret as string);
-          const iv: Buffer = randomBytes(16);
-          const cipher: Cipher = createCipheriv(attributes.encoding as string | 'aes-256-cbc', secret, null);
-          const encrypted: Buffer = cipher.update(value);
-
-          newValue = `${iv.toString('hex')}.${Buffer.concat([encrypted, cipher.final()]).toString('hex')}`;
+        if (attributes.encrypted && value !== undefined && value !== null) {
+          const plaintext: string = typeof value === 'string' ? value : JSON.stringify(value);
+          newValue = Encryption.encrypt(plaintext, attributes.encryptSecret as string);
         }
 
         /**
@@ -48,7 +44,7 @@ export class Serializer {
          */
         if (attributes.encoded) {
           const algorithm: BufferEncoding = attributes.encoding || 'hex';
-          newValue = Buffer.from(value, 'utf8').toString(algorithm);
+          newValue = Buffer.from(newValue, 'utf8').toString(algorithm);
         }
 
         return newValue;
@@ -94,15 +90,10 @@ export class Serializer {
       /**
        * Decrypt an attribute, if it was encrypted.
        */
-      if (attributes.encrypted) {
-        const secret: Buffer = Buffer.from(attributes.encryptSecret as string);
-        const [iv, value] = newValue.split('.');
-        const cipher: Decipher = createDecipheriv(attributes.encoding as string | 'aes-256-cbc', secret, Buffer.from(iv, 'hex'));
-        const decrypted: Buffer = cipher.update(Buffer.from(value, 'hex'));
-
-        newValue = Buffer.concat([decrypted, cipher.final()]).toString('utf8');
+      if (attributes.encrypted && typeof newValue === 'string') {
+        newValue = Encryption.decrypt(newValue, attributes.encryptSecret as string);
       }
-      return value;
+      return newValue;
     }) as T;
 
     return deserialized;
