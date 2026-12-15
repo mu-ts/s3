@@ -11,7 +11,7 @@ export class Serializer {
   private readonly dateRegex: RegExp;
 
   constructor() {
-    this.dateRegex = new RegExp(/(\d{4})(?:-?W(\d+)(?:-?(\d+)D?)?|(?:-(\d+))?-(\d+))(?:[T ](\d+):(\d+)(?::(\d+)(?:\.(\d+))?)?)?(?:Z(-?\d*))?/g);
+    this.dateRegex = new RegExp(/^(\d{4})(?:-?W(\d+)(?:-?(\d+)D?)?|(?:-(\d+))?-(\d+))(?:[T ](\d+):(\d+)(?::(\d+)(?:\.(\d+))?)?)?(?:Z(-?\d*))?$/);
   }
 
   /**
@@ -29,13 +29,13 @@ export class Serializer {
 
         if (attributes.ignored || attributes.tag) return undefined;
         
-        let newValue: string = value;
+        let newValue: any = value;
 
         /**
          * Encrypt the value.
          */
         if (attributes.encrypted && value !== undefined && value !== null) {
-          const plaintext: string = typeof value === 'string' ? value : JSON.stringify(value);
+          const plaintext: string = JSON.stringify(value);
           newValue = Encryption.encrypt(plaintext, attributes.encryptSecret as string);
         }
 
@@ -70,32 +70,48 @@ export class Serializer {
     if (!clazz) return JSON.parse(body);
 
     const deserialized: T = JSON.parse(body, (name: string, value: any) => {
-      /**
-       * If the value is a string and it matches date, then parse and set as a Date object.
-       */
-      if (typeof value === 'string' && this.dateRegex.test(value)) return new Date(value);
-      
       const attributes: AttributeConfiguration = BucketRegistry.getAttributes(clazz, name);
 
-      let newValue: string = value;
+      let newValue: any = value;
 
       /**
        * If a value was encoded, decode it first.
        */
-      if (attributes.encoded) {
+      if (attributes.encoded && typeof newValue === 'string') {
         const algorithm: string = attributes.encoding || 'hex';
-        newValue = Buffer.from(value, algorithm as BufferEncoding).toString('utf8');
+        newValue = Buffer.from(newValue, algorithm as BufferEncoding).toString('utf8');
       }
 
       /**
        * Decrypt an attribute, if it was encrypted.
        */
-      if (attributes.encrypted && typeof newValue === 'string') {
-        newValue = Encryption.decrypt(newValue, attributes.encryptSecret as string);
+      if (attributes.encrypted && typeof newValue === 'string' && Encryption.isPayload(newValue)) {
+        const decrypted: string = Encryption.decrypt(newValue, attributes.encryptSecret as string);
+        return this.parseDecrypted(decrypted);
       }
-      return newValue;
+
+      /**
+       * If the value is a string and it matches date, then parse and set as a Date object.
+       */
+      return this.reviveDate(newValue);
     }) as T;
 
     return deserialized;
+  }
+
+  private parseDecrypted(value: string): any {
+    try {
+      return JSON.parse(value, (_name: string, parsed: any) => this.reviveDate(parsed));
+    } catch {
+      return this.reviveDate(value);
+    }
+  }
+
+  private reviveDate(value: any): any {
+    if (typeof value === 'string' && this.dateRegex.test(value)) {
+      const date: Date = new Date(value);
+      if (!isNaN(date.getTime())) return date;
+    }
+    return value;
   }
 }

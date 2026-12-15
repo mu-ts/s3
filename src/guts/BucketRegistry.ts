@@ -24,7 +24,7 @@ export class BucketRegistry {
     Logger.trace('register() -->', { clazz, bucket });
     const registry: ClazzRegistry = this.registry(clazz);
     registry.bucketName = bucket;
-    registry.constructor = clazz.constructor as Constructor;
+    registry.constructor = clazz as Constructor;
     Logger.trace('register() <--', { registry });
   }
 

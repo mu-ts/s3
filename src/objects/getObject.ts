@@ -25,7 +25,7 @@ import consumers from 'node:stream/consumers'
  */
 export async function getObject<T>(id: string, _clazz: Constructor, version?: string): Promise<T | undefined> {
   const bucketName: string = BucketRegistry.getBucketName(_clazz);
-  const clazz: Constructor | undefined = BucketRegistry.getClazz(bucketName);
+  const clazz: Constructor | undefined = typeof _clazz === 'function' ? _clazz : BucketRegistry.getClazz(bucketName);
 
   const input: GetObjectCommandInput = {
     Bucket: bucketName,
@@ -62,7 +62,8 @@ export async function getObject<T>(id: string, _clazz: Constructor, version?: st
      * Constructing an instance of the underlying class will ensure that the
      * association to the bucket does not get lost.
      */
-    const object: any = await consumers.json(result.Body as Readable)
+    const body: string = await consumers.text(result.Body as Readable);
+    const object: any = Client.instance().getSerializer().deserialize(body, clazz);
     const instance: T = clazz ? new clazz() : {};
 
     Logger.trace('getObject()', 'created object', { instance, object, tags });
