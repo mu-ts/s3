@@ -56,7 +56,19 @@ export class BucketRegistry {
   public static getAttributes(clazz: Function, attributeName: string): AttributeConfiguration {
     Logger.trace('getAttributes()', { clazz, attributeName });
     const registry: ClazzRegistry = this.registry(clazz);
-    const attribute: AttributeConfiguration = registry.attributes[attributeName] || {};
+    let attribute: AttributeConfiguration = registry.attributes[attributeName] || {};
+
+    /**
+     * Decorators register against the declaring class, so a subclass must also
+     * honor attribute configuration declared on its ancestors.
+     */
+    let parent: unknown = typeof clazz === 'function' ? Object.getPrototypeOf(clazz) : undefined;
+    while (typeof parent === 'function' && parent !== Function.prototype) {
+      const inherited: AttributeConfiguration | undefined = this.instance().ledger[parent.name]?.attributes[attributeName];
+      if (inherited) attribute = { ...inherited, ...attribute };
+      parent = Object.getPrototypeOf(parent);
+    }
+
     return attribute;
   }
 
