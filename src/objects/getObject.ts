@@ -10,6 +10,7 @@ import {
 import { Readable } from "stream";
 import { BucketRegistry } from "../guts/BucketRegistry";
 import { Client } from "../guts/Client";
+import { Encryption } from "../guts/Encryption";
 import { Constructor } from "../guts/model/Constructor";
 import { AttributeConfiguration } from "../guts/model/AttributeConfiguration";
 import { Logger } from "../utils/Logger";
@@ -48,8 +49,11 @@ export async function getObject<T>(id: string, _clazz: Constructor, version?: st
         .filter((key:string) => result.Metadata![key] !== undefined)
         .map((key:string) => ({key, config: BucketRegistry.getAttributes(clazz, key)}))
         .filter(({ config }: {key: string, config?: AttributeConfiguration}) => config !== undefined && config.tag)
-        .reduce((accumulator: Record<string, string>, { key }: { key: string }) => {
-          accumulator[key] = result.Metadata![key];
+        .reduce((accumulator: Record<string, string>, { key, config }: { key: string, config: AttributeConfiguration }) => {
+          const value: string = result.Metadata![key];
+          accumulator[key] = config.encrypted && Encryption.isPayload(value)
+            ? Encryption.decrypt(value, config.encryptSecret as string)
+            : value;
           return accumulator;
         }, {})
       : {};
