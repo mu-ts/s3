@@ -34,7 +34,7 @@ export async function putObject<T extends object>(object: T, clazz?: Constructor
   /**
    * Do body serialization as the very last thing so that any above mutation is properly reflected.
    */
-  const body: string = Client.instance().getSerializer().serialize(object, clazz);
+  const body: string = Client.instance().getSerializer().serialize(object, clazz || object.constructor);
 
   const metadata: Record<string, string> = Tagged.tags(object, clazz || object.constructor) || {};
   metadata['Content-Length'] = `${body.length}`;
